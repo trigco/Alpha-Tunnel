@@ -202,8 +202,8 @@ object SshEngine {
         runCatching { channel.open() }
         output.write(byteArrayOf(5, 0, 0, 1, 0, 0, 0, 0, 0, 0))
         output.flush()
-        val upstream = thread(isDaemon = true) { relay(input, channel.out) }
-        relay(channel.`in`, output)
+        val upstream = thread(isDaemon = true) { relay(input, channel.getOutputStream()) }
+        relay(channel.getInputStream(), output)
         runCatching { channel.close() }
         upstream.interrupt()
         if (!socket.isClosed) runCatching { socket.close() }
@@ -272,8 +272,8 @@ object SshEngine {
 
             val channel = ssh.newDirectConnection(host, 53)
             runCatching { channel.open() }
-            val channelOut = channel.out
-            val channelIn = channel.`in`
+            val channelOut = channel.getOutputStream()
+            val channelIn = channel.getInputStream()
             channelOut.write(byteArrayOf(((query.size shr 8) and 0xFF).toByte(), (query.size and 0xFF).toByte()))
             channelOut.write(query)
             channelOut.flush()
