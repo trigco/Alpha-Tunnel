@@ -22,7 +22,7 @@ import com.alphatunnel.app.data.ProfileRepository
 import com.alphatunnel.app.data.SettingsRepository
 import com.alphatunnel.app.vpn.ConnectionCoordinator
 import com.alphatunnel.app.vpn.LogStore
-import com.composables.icons.lucide.Home
+import com.composables.icons.lucide.House
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Server
 import com.composables.icons.lucide.Settings
@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 private data class Destination(val label: String, val icon: ImageVector)
 
 private val destinations = listOf(
-    Destination("Home", Lucide.Home),
+    Destination("Home", Lucide.House),
     Destination("Profiles", Lucide.Server),
     Destination("Tools", Lucide.Wrench),
     Destination("Settings", Lucide.Settings)
