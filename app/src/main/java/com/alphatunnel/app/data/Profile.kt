@@ -29,7 +29,32 @@ data class StreamSettings(
     val realitySpiderX: String = "",
     val tcpHeaderType: String = "none",
     /** Extra headers as "Key: Value" lines (WebSocket / HTTP camouflage). */
-    val customHeaders: String = ""
+    val customHeaders: String = "",
+    // Finalmask (Xray stream-level mask, e.g. xdns over UDP — x-ui parity)
+    val finalmaskUdpType: String = "",
+    val finalmaskUdpDomain: String = "",
+    val muxEnabled: Boolean = false,
+    /** "" | packetaddr | xudp */
+    val packetEncoding: String = "",
+    // KCP tuning
+    val kcpMtu: Int = 1350,
+    val kcpTti: Int = 50,
+    val kcpUplink: Int = 5,
+    val kcpDownlink: Int = 20,
+    val kcpCongestion: Boolean = false,
+    val kcpHeaderType: String = "none",
+    // QUIC tuning
+    val quicSecurity: String = "none",
+    val quicKey: String = "",
+    val quicHeaderType: String = "none",
+    // gRPC tuning
+    val grpcAuthority: String = "",
+    val grpcMultiMode: Boolean = false,
+    // WebSocket early data
+    val wsMaxEarlyData: Int = 0,
+    val wsEarlyDataHeader: String = "",
+    // XHTTP
+    val xhttpMode: String = ""
 )
 
 /** SSH custom payload (HTTP Custom / DarkTunnel style). */
@@ -55,6 +80,8 @@ data class Profile(
     val address: String = "",
     val port: Int = 443,
     val uuid: String = "",
+    /** VLESS encryption (Xray 26: "" = none, or an mlkem768x25519plus string). */
+    val vlessEncryption: String = "",
     val password: String = "",
     val username: String = "",
     /** Shadowsocks cipher / VMess security etc. */
