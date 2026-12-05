@@ -30,10 +30,13 @@ object EngineController {
         Alphatun.setLogger { msg ->
             // DNSTT logs every smux stream opening/closing — pure noise in
             // the Logs screen; session-level lines are the useful ones.
-            if (msg.startsWith("begin stream") || msg.startsWith("end stream")) {
-                // skip
-            } else {
-                LogStore.log("DNSTT", msg)
+            // tun2socks lines share this Go logger but are NOT DNSTT — they
+            // get their own tag so a plain Xray profile never looks like
+            // DNSTT started.
+            when {
+                msg.startsWith("begin stream") || msg.startsWith("end stream") -> Unit
+                msg.startsWith("tun ") -> LogStore.log("TUN", msg)
+                else -> LogStore.log("DNSTT", msg)
             }
         }
         Alphatun.setProtector { fd -> protector(fd) }
@@ -101,12 +104,12 @@ object EngineController {
      */
     fun probe(): Boolean {
         val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", XrayConfig.SOCKS_PORT))
-        repeat(2) { attempt ->
+        repeat(3) { attempt ->
             try {
                 val conn = URL("http://connectivitycheck.gstatic.com/generate_204")
                     .openConnection(proxy) as HttpURLConnection
-                conn.connectTimeout = 8000
-                conn.readTimeout = 8000
+                conn.connectTimeout = 10000
+                conn.readTimeout = 10000
                 conn.instanceFollowRedirects = false
                 val code = conn.responseCode
                 conn.disconnect()
