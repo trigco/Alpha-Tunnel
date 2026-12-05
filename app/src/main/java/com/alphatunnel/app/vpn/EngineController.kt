@@ -81,7 +81,7 @@ object EngineController {
 
         val summary = buildString {
             append("${profile.protocol} ${profile.address}:${profile.port}")
-            append(" · ${profile.transport}")
+            append(" · ${profile.stream.transport}")
             if (profile.stream.security != com.alphatunnel.app.data.StreamSecurity.NONE) {
                 append(" + ${profile.stream.security}")
                 if (profile.stream.sni.isNotBlank()) append(" (SNI ${profile.stream.sni})")
