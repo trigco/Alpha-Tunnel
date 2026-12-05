@@ -18,6 +18,8 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,13 +29,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.alphatunnel.app.data.LinkParser
 import com.alphatunnel.app.data.Profile
+import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.Trash2
 
 @Composable
@@ -43,9 +50,13 @@ fun ProfilesScreen(
     onSelect: (Profile) -> Unit,
     onAdd: () -> Unit,
     onEdit: (Profile) -> Unit,
-    onDelete: (Profile) -> Unit
+    onDelete: (Profile) -> Unit,
+    onImport: (List<Profile>) -> Unit
 ) {
     var pendingDelete by remember { mutableStateOf<Profile?>(null) }
+    var showImport by remember { mutableStateOf(false) }
+    var exportProfile by remember { mutableStateOf<Profile?>(null) }
+    val clipboard = LocalClipboardManager.current
 
     Box(Modifier.fillMaxSize()) {
         if (profiles.isEmpty()) {
@@ -73,17 +84,108 @@ fun ProfilesScreen(
                         selected = profile.id == selectedId,
                         onClick = { onSelect(profile) },
                         onEdit = { onEdit(profile) },
-                        onDelete = { pendingDelete = profile }
+                        onDelete = { pendingDelete = profile },
+                        onExport = { exportProfile = profile }
                     )
                 }
             }
         }
-        FloatingActionButton(
-            onClick = onAdd,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)
+        Column(
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.End
         ) {
-            Icon(Lucide.Plus, contentDescription = "Add profile")
+            SmallFloatingActionButton(onClick = { showImport = true }) {
+                Icon(Lucide.Download, contentDescription = "Import profiles")
+            }
+            FloatingActionButton(onClick = onAdd) {
+                Icon(Lucide.Plus, contentDescription = "Add profile")
+            }
         }
+    }
+
+    if (showImport) {
+        var importText by remember { mutableStateOf("") }
+        var importMessage by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showImport = false },
+            title = { Text("Import profiles") },
+            text = {
+                Column {
+                    Text(
+                        "Paste one or more share links (vless, vmess, trojan, ss, socks, ssh) or an Alpha Tunnel profile JSON.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = importText,
+                        onValueChange = { importText = it },
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        minLines = 3,
+                        maxLines = 6,
+                        placeholder = { Text("vless://…") }
+                    )
+                    TextButton(onClick = {
+                        clipboard.getText()?.text?.let { importText = it }
+                    }) { Text("Paste from clipboard") }
+                    importMessage?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val parsed = LinkParser.parse(importText)
+                    if (parsed.isEmpty()) {
+                        importMessage = "No valid links found."
+                    } else {
+                        onImport(parsed)
+                        importMessage = null
+                        showImport = false
+                    }
+                }) { Text("Import") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImport = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    exportProfile?.let { profile ->
+        var copied by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { exportProfile = null },
+            title = { Text("Export \"${profile.name}\"") },
+            text = {
+                Column {
+                    Text(
+                        "The full profile export carries everything, including the note. A standard link works in other Xray apps but has no note field.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (copied) {
+                        Text("Copied to clipboard", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    clipboard.setText(AnnotatedString(LinkParser.toJson(profile)))
+                    copied = true
+                }) { Text("Copy full profile") }
+            },
+            dismissButton = {
+                Row {
+                    LinkParser.toUri(profile)?.let { uri ->
+                        TextButton(onClick = {
+                            clipboard.setText(AnnotatedString(uri))
+                            copied = true
+                        }) { Text("Copy link") }
+                    }
+                    TextButton(onClick = { exportProfile = null }) { Text("Close") }
+                }
+            }
+        )
     }
 
     pendingDelete?.let { profile ->
@@ -110,7 +212,8 @@ private fun ProfileCard(
     selected: Boolean,
     onClick: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onExport: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable { onClick() },
@@ -129,6 +232,7 @@ private fun ProfileCard(
                 if (profile.locked) {
                     Icon(Lucide.Lock, contentDescription = "Locked", modifier = Modifier.padding(end = 4.dp))
                 }
+                IconButton(onClick = onExport) { Icon(Lucide.Share2, contentDescription = "Export") }
                 IconButton(onClick = onEdit) { Icon(Lucide.Pencil, contentDescription = "Edit") }
                 IconButton(onClick = onDelete) { Icon(Lucide.Trash2, contentDescription = "Delete") }
             }
