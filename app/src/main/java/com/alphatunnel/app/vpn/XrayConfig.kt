@@ -202,13 +202,22 @@ object XrayConfig {
                     tls.put("alpn", JSONArray(s.alpn.split(",").map { it.trim() }))
                 }
                 if (s.fingerprint.isNotBlank()) tls.put("fingerprint", s.fingerprint)
-                // Xray 26 removed "allowInsecure": with neither
-                // pinnedPeerCertSha256 nor verifyPeerCertByName set, the
-                // peer cert is accepted (the old insecure behaviour).
-                // Strict mode verifies against the SNI instead.
-                if (!s.allowInsecure) {
-                    val verifyName = s.sni.ifBlank { profile.address }
-                    if (verifyName.isNotBlank()) tls.put("verifyPeerCertByName", verifyName)
+                // Xray 26 removed "allowInsecure". Verified against the
+                // xray-core source AND a live server: with neither pcs nor
+                // vcn set, Go's default verification runs against the SNI —
+                // which FAILS for fronted configs (SNI whatsapp.net, cert
+                // issued for the server's own domain). Setting vcn switches
+                // Xray to its own verifier, which accepts the cert if it is
+                // valid for ANY listed name — so for allowInsecure we list
+                // the server address and the SNI. In strict mode we omit
+                // vcn and default verification applies.
+                if (s.allowInsecure) {
+                    val names = listOf(profile.address, s.sni)
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                    if (names.isNotEmpty()) {
+                        tls.put("verifyPeerCertByName", names.joinToString(","))
+                    }
                 }
                 ss.put("tlsSettings", tls)
             }
