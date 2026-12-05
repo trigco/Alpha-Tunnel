@@ -24,7 +24,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val profileRepository = remember { ProfileRepository(applicationContext) }
             val settingsRepository = remember { SettingsRepository(applicationContext) }
-            val coordinator = remember { ConnectionCoordinator() }
+            val coordinator = ConnectionCoordinator
             val settings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
             val seed = SeedColor.entries.firstOrNull { it.label == settings.seedName } ?: SeedColor.Emerald
             AlphaTunnelTheme(
