@@ -79,12 +79,26 @@ object EngineController {
             return
         }
 
+        val summary = buildString {
+            append("${profile.protocol} ${profile.address}:${profile.port}")
+            append(" · ${profile.transport}")
+            if (profile.stream.security != com.alphatunnel.app.data.StreamSecurity.NONE) {
+                append(" + ${profile.stream.security}")
+                if (profile.stream.sni.isNotBlank()) append(" (SNI ${profile.stream.sni})")
+            }
+        }
+        LogStore.log("XRAY", "Starting Xray core: $summary")
         val config = XrayConfig.build(profile)
         val response = invoke("runXray", JSONObject().put("xrayJson", config))
         if (!response.optBoolean("success")) {
             throw IllegalStateException(response.optString("error").ifBlank { "Xray failed to start" })
         }
-        LogStore.log("VPN", "Xray core started for ${profile.name} (${profile.protocol})")
+        val state = runCatching { invoke("getXrayState") }.getOrNull()
+        if (state?.optBoolean("success") == true) {
+            LogStore.log("XRAY", "Xray core is active and running")
+        } else {
+            LogStore.log("XRAY", "Xray core started (state check unavailable)")
+        }
     }
 
     private fun stopEngines() {
@@ -114,7 +128,10 @@ object EngineController {
                 val code = conn.responseCode
                 conn.disconnect()
                 LogStore.log("VPN", "Probe attempt ${attempt + 1}: HTTP $code")
-                if (code in 200..399) return true
+                if (code in 200..399) {
+                    LogStore.log("VPN", "Probe OK — the tunnel carries traffic")
+                    return true
+                }
             } catch (e: Exception) {
                 LogStore.log("VPN", "Probe attempt ${attempt + 1} failed: ${e.message}")
             }
