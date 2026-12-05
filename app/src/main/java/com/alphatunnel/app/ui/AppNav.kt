@@ -132,7 +132,27 @@ fun AppNav(
                         }
                     }
                 )
-                2 -> ToolsScreen(onOpenLogs = { showLogs = true })
+                2 -> ToolsScreen(
+                    onOpenLogs = { showLogs = true },
+                    settings = settings,
+                    onUpdateSettings = { transform -> scope.launch { settingsRepository.update(transform) } },
+                    onApplyMtu = { mtu ->
+                        scope.launch {
+                            profiles.firstOrNull { it.id == selectedId }?.let { selected ->
+                                profileRepository.upsert(selected.copy(mtu = mtu))
+                                LogStore.log("TOOLS", "MTU $mtu applied to ${selected.name}")
+                            }
+                        }
+                    },
+                    onApplyResolver = { resolver ->
+                        scope.launch {
+                            profiles.firstOrNull { it.id == selectedId }?.let { selected ->
+                                profileRepository.upsert(selected.copy(resolver = resolver))
+                                LogStore.log("TOOLS", "Resolver $resolver applied to ${selected.name}")
+                            }
+                        }
+                    }
+                )
                 else -> SettingsScreen(
                     settings = settings,
                     onUpdate = { transform -> scope.launch { settingsRepository.update(transform) } }
