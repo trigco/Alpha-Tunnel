@@ -1,20 +1,117 @@
 package com.alphatunnel.app.vpn
 
+import alphatun.Alphatun
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Intent
 import android.net.VpnService
+import android.os.ParcelFileDescriptor
+import androidx.core.app.NotificationCompat
+import com.alphatunnel.app.data.Profile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 
 /**
- * TUN service boundary. Phase 1 wires the real tunnel here:
- * Builder (routes, per-app filter, MTU) + engine start/stop via the coordinator.
+ * Owns the TUN interface and the engines' lifecycle:
+ * foreground notification -> establish TUN -> start engines (DNSTT + Xray,
+ * or SSH) with real VpnService.protect on their sockets -> tun2socks ->
+ * end-to-end probe. Only a probe-verified session becomes "Connected".
  */
 class AlphaVpnService : VpnService() {
+
+    companion object {
+        const val ACTION_START = "com.alphatunnel.app.action.START"
+        const val ACTION_STOP = "com.alphatunnel.app.action.STOP"
+        const val EXTRA_PROFILE_JSON = "extra_profile_json"
+        private const val CHANNEL_ID = "alpha_vpn"
+        private const val NOTIFICATION_ID = 1001
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val json = Json { ignoreUnknownKeys = true }
+    private var tun: ParcelFileDescriptor? = null
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // TODO(Phase 1): establish TUN, start selected engine, post foreground notification.
+        when (intent?.action) {
+            ACTION_START -> intent.getStringExtra(EXTRA_PROFILE_JSON)?.let { startTunnel(it) }
+            ACTION_STOP -> stopTunnel()
+        }
         return START_STICKY
     }
 
+    private fun startTunnel(profileJson: String) {
+        scope.launch {
+            try {
+                val profile = json.decodeFromString(Profile.serializer(), profileJson)
+                ConnectionCoordinator.onConnecting(profile.name)
+                startForeground(NOTIFICATION_ID, notification("Connecting to ${profile.name}…"))
+                val mtu = profile.mtu ?: 1500
+                val pfd = Builder()
+                    .setSession("Alpha Tunnel")
+                    .setMtu(mtu)
+                    .addAddress("10.10.10.2", 32)
+                    .addRoute("0.0.0.0", 0)
+                    .addDnsServer("1.1.1.1")
+                    .establish()
+                    ?: throw IllegalStateException("Could not establish the VPN interface")
+                tun = pfd
+                EngineController.start(profile, { fd -> protect(fd) }, { socket -> protect(socket) })
+                Alphatun.startTun(pfd.fd, "127.0.0.1", XrayConfig.SOCKS_PORT)
+                if (EngineController.probe()) {
+                    ConnectionCoordinator.onConnected(profile.name)
+                } else {
+                    ConnectionCoordinator.onError("Tunnel is not responding — check the server and resolver")
+                    teardown()
+                }
+            } catch (e: Exception) {
+                ConnectionCoordinator.onError(e.message ?: "Failed to start")
+                teardown()
+            }
+        }
+    }
+
+    private fun stopTunnel() {
+        scope.launch {
+            teardown()
+            ConnectionCoordinator.onDisconnected()
+            stopSelf()
+        }
+    }
+
+    private fun teardown() {
+        runCatching { Alphatun.stopTun() }
+        runCatching { EngineController.stop() }
+        runCatching { tun?.close() }
+        tun = null
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+    }
+
     override fun onRevoke() {
-        // TODO(Phase 1): stop engine, tear down TUN.
+        stopTunnel()
         super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        runCatching { teardown() }
+        super.onDestroy()
+    }
+
+    private fun notification(text: String): Notification {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "VPN connection", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("Alpha Tunnel")
+            .setContentText(text)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setOngoing(true)
+            .build()
     }
 }
