@@ -84,7 +84,7 @@ class AlphaVpnService : VpnService() {
                     "Interface up: 10.10.10.2/32, MTU $mtu, DNS ${appSettings.dns1.ifBlank { "1.1.1.1" }}" +
                         if (appSettings.dns2.isNotBlank()) " / ${appSettings.dns2}" else ""
                 )
-                EngineController.start(profile, { fd -> protect(fd) }, { socket -> protectSocket(socket) })
+                EngineController.start(profile, { fd -> protect(fd) }, { socket -> protectSocket(socket) }, filesDir)
                 Alphatun.startTun(pfd.fd, "127.0.0.1", XrayConfig.SOCKS_PORT)
                 LogStore.log("TUN", "Traffic forwarding to SOCKS 127.0.0.1:${XrayConfig.SOCKS_PORT}")
                 if (EngineController.probe()) {
