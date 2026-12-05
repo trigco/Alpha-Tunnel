@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.alphatunnel.app.data.AphFormat
 import com.alphatunnel.app.data.LinkParser
 import com.alphatunnel.app.data.Profile
 import com.composables.icons.lucide.Download
@@ -56,6 +57,7 @@ fun ProfilesScreen(
     var pendingDelete by remember { mutableStateOf<Profile?>(null) }
     var showImport by remember { mutableStateOf(false) }
     var exportProfile by remember { mutableStateOf<Profile?>(null) }
+    var aphExportProfile by remember { mutableStateOf<Profile?>(null) }
     val clipboard = LocalClipboardManager.current
 
     Box(Modifier.fillMaxSize()) {
@@ -107,13 +109,15 @@ fun ProfilesScreen(
     if (showImport) {
         var importText by remember { mutableStateOf("") }
         var importMessage by remember { mutableStateOf<String?>(null) }
+        var aphPassword by remember { mutableStateOf("") }
+        val isAph = AphFormat.isAph(importText)
         AlertDialog(
             onDismissRequest = { showImport = false },
             title = { Text("Import profiles") },
             text = {
                 Column {
                     Text(
-                        "Paste one or more share links (vless, vmess, trojan, ss, socks, ssh) or an Alpha Tunnel profile JSON.",
+                        "Paste one or more share links (vless, vmess, trojan, ss, socks, ssh), an Alpha Tunnel profile JSON, or a locked .aph share.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -123,25 +127,48 @@ fun ProfilesScreen(
                         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                         minLines = 3,
                         maxLines = 6,
-                        placeholder = { Text("vless://…") }
+                        placeholder = { Text("vless://… or .aph content") }
                     )
+                    if (isAph) {
+                        OutlinedTextField(
+                            value = aphPassword,
+                            onValueChange = { aphPassword = it },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            label = { Text("Share password") },
+                            singleLine = true
+                        )
+                        Text(
+                            "This is a locked .aph share — it will import as connect-only.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
                     TextButton(onClick = {
                         clipboard.getText()?.text?.let { importText = it }
                     }) { Text("Paste from clipboard") }
                     importMessage?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val parsed = LinkParser.parse(importText)
-                    if (parsed.isEmpty()) {
-                        importMessage = "No valid links found."
+                    if (isAph) {
+                        try {
+                            val profile = AphFormat.open(importText, aphPassword)
+                            onImport(listOf(profile))
+                            showImport = false
+                        } catch (e: IllegalArgumentException) {
+                            importMessage = e.message
+                        }
                     } else {
-                        onImport(parsed)
-                        importMessage = null
-                        showImport = false
+                        val parsed = LinkParser.parse(importText)
+                        if (parsed.isEmpty()) {
+                            importMessage = "No valid links found."
+                        } else {
+                            onImport(parsed)
+                            showImport = false
+                        }
                     }
                 }) { Text("Import") }
             },
@@ -159,10 +186,14 @@ fun ProfilesScreen(
             text = {
                 Column {
                     Text(
-                        "The full profile export carries everything, including the note. A standard link works in other Xray apps but has no note field.",
+                        "The full profile export carries everything, including the note. A standard link works in other Xray apps but has no note field. A locked .aph share is password-sealed — the receiver can only connect, never view or re-export it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    TextButton(onClick = {
+                        aphExportProfile = profile
+                        exportProfile = null
+                    }) { Text("Export locked .aph…") }
                     if (copied) {
                         Text("Copied to clipboard", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                     }
@@ -184,6 +215,62 @@ fun ProfilesScreen(
                     }
                     TextButton(onClick = { exportProfile = null }) { Text("Close") }
                 }
+            }
+        )
+    }
+
+    aphExportProfile?.let { profile ->
+        var password by remember { mutableStateOf("") }
+        var daysText by remember { mutableStateOf("") }
+        var error by remember { mutableStateOf<String?>(null) }
+        var done by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { aphExportProfile = null },
+            title = { Text("Locked .aph share") },
+            text = {
+                Column {
+                    Text(
+                        "Sealed with your password (Argon2id + AES-256-GCM). Save the copied text as a .aph file and send it with the password — the receiver imports it as connect-only.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                        label = { Text("Share password (min 4 characters)") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = daysText,
+                        onValueChange = { daysText = it.filter { c -> c.isDigit() } },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        label = { Text("Expires in days (blank = never)") },
+                        singleLine = true
+                    )
+                    error?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    if (done) {
+                        Text(".aph copied to clipboard", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    try {
+                        val days = daysText.toLongOrNull()
+                        val expiresAt = days?.let { System.currentTimeMillis() + it * 86_400_000L }
+                        clipboard.setText(AnnotatedString(AphFormat.seal(profile, password, expiresAt)))
+                        done = true
+                        error = null
+                    } catch (e: Exception) {
+                        error = e.message
+                    }
+                }) { Text("Seal & copy") }
+            },
+            dismissButton = {
+                TextButton(onClick = { aphExportProfile = null }) { Text("Close") }
             }
         )
     }
