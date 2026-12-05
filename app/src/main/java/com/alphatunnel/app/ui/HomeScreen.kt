@@ -57,8 +57,7 @@ fun HomeScreen(
 
     fun startConnect() {
         val p = profile ?: return
-        coordinator.onConnecting(p.name)
-        LogStore.log("VPN", "Connecting to ${p.name} (${p.protocol})…")
+        coordinator.connect(p)
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -70,15 +69,6 @@ fun HomeScreen(
         } else {
             LogStore.log("VPN", "VPN permission denied")
             coordinator.onError("VPN permission denied")
-        }
-    }
-
-    // Preview bring-up: no engine is attached yet, so the session is a UI preview.
-    LaunchedEffect(state) {
-        if (state is ConnectionState.Connecting) {
-            delay(900)
-            coordinator.onConnected(state.profileName)
-            LogStore.log("VPN", "Preview session started — engine wiring is the next Phase 1 step")
         }
     }
 
@@ -124,8 +114,7 @@ fun HomeScreen(
                 .border(3.dp, statusColor, CircleShape)
                 .clickable(enabled = profile != null) {
                     if (isActive) {
-                        coordinator.onDisconnected()
-                        LogStore.log("VPN", "Disconnected")
+                        coordinator.disconnect()
                     } else {
                         val intent: Intent? = VpnService.prepare(context)
                         if (intent != null) permissionLauncher.launch(intent) else startConnect()
@@ -157,6 +146,12 @@ fun HomeScreen(
                 StatBlock("Download", "0 B/s")
                 StatBlock("Upload", "0 B/s")
             }
+            Text(
+                "Engine live · SOCKS 127.0.0.1:10808 — device-wide TUN comes in the next stage",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 14.dp)
+            )
         }
 
         Spacer(Modifier.height(28.dp))
