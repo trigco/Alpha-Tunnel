@@ -26,7 +26,7 @@ object XrayConfig {
     fun needsTunnel(profile: Profile): Boolean =
         profile.transportProtocol != null || profile.protocol in tunnelProtocols
 
-    fun build(profile: Profile): String {
+    fun build(profile: Profile, addressOverride: String? = null): String {
         val chained = profile.transportProtocol != null
         val tunnelPayload = profile.protocol in tunnelProtocols
 
@@ -58,7 +58,16 @@ object XrayConfig {
                 )
             )
         } else {
-            val address = if (chained) "127.0.0.1" else profile.address
+            // Direct profiles dial the address the VpnService resolved
+            // through the system (carrier) resolver BEFORE the TUN came
+            // up: Xray's own DNS (UDP 1.1.1.1:53) is intercepted on the
+            // user's ISP and the dial hangs with no error. The TLS
+            // serverName/SNI and cert names still use the domain.
+            val address = when {
+                chained -> "127.0.0.1"
+                !addressOverride.isNullOrBlank() -> addressOverride
+                else -> profile.address
+            }
             val port = if (chained) DNSTT_PORT else profile.port
             when (profile.protocol) {
                 Protocol.VLESS -> {
