@@ -192,9 +192,7 @@ fun ProfileEditorScreen(
                             { v -> p = p.copy(sshPayload = p.sshPayload.copy(proxyPort = v.filter { c -> c.isDigit() }.toIntOrNull() ?: 0)) }
                         )
                     }
-                    if (p.sshPayload.connectionType == "stunnel" || p.sshPayload.connectionType == "proxy_stunnel") {
-                        LabeledField("SNI (TLS server name)", p.stream.sni, { p = p.copy(stream = p.stream.copy(sni = it)) })
-                    }
+                    LabeledField("SNI (TLS server name / [sni] in payload)", p.stream.sni, { p = p.copy(stream = p.stream.copy(sni = it)) })
                     LabeledField("Payload", p.sshPayload.payload, { p = p.copy(sshPayload = p.sshPayload.copy(payload = it)) }, singleLine = false, minLines = 3)
                     ChipPicker(
                         "Payload mode",
