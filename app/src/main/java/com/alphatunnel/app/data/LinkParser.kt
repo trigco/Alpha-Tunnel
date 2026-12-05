@@ -116,6 +116,10 @@ object LinkParser {
     private fun parseVlessTrojan(link: String, protocol: Protocol): Profile {
         val parts = splitLink(link)
         val defaultSecurity = if (protocol == Protocol.TROJAN) StreamSecurity.TLS else StreamSecurity.NONE
+        val stream = streamFrom(parts.query, defaultSecurity).let { parsed ->
+            val packetEncoding = parts.query["packetencoding"] ?: ""
+            if (packetEncoding.isNotBlank()) parsed.copy(packetEncoding = packetEncoding) else parsed
+        }
         return Profile(
             id = UUID.randomUUID().toString(),
             name = parts.name.ifBlank { "${parts.host}:${parts.port}" },
@@ -123,9 +127,14 @@ object LinkParser {
             address = parts.host,
             port = parts.port,
             uuid = if (protocol == Protocol.VLESS) parts.userInfo else "",
+            vlessEncryption = if (protocol == Protocol.VLESS) {
+                (parts.query["encryption"] ?: "").takeIf { it.isNotBlank() && it != "none" } ?: ""
+            } else {
+                ""
+            },
             password = if (protocol == Protocol.TROJAN) parts.userInfo else "",
             method = parts.query["flow"] ?: "",
-            stream = streamFrom(parts.query, defaultSecurity)
+            stream = stream
         )
     }
 
@@ -273,7 +282,8 @@ object LinkParser {
         return when (profile.protocol) {
             Protocol.VLESS -> {
                 val flow = if (profile.method.isNotBlank()) "&flow=${profile.method}" else ""
-                "vless://${profile.uuid}@${profile.address}:${profile.port}?encryption=none&$query$flow#$fragment"
+                val encryption = profile.vlessEncryption.ifBlank { "none" }
+                "vless://${profile.uuid}@${profile.address}:${profile.port}?encryption=${urlEncode(encryption)}&$query$flow#$fragment"
             }
             Protocol.TROJAN ->
                 "trojan://${urlEncode(profile.password)}@${profile.address}:${profile.port}?$query#$fragment"
