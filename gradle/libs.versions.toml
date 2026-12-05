@@ -23,6 +23,8 @@ androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling
 androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
 androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 lucide = { module = "com.composables:icons-lucide", version.ref = "lucide" }
+sshj = { module = "com.hierynomus:sshj", version = "0.40.0" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version = "2.0.17" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serializationJson" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 
