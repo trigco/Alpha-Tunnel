@@ -73,6 +73,9 @@ object XrayConfig {
                                         "users",
                                         JSONArray().put(
                                             JSONObject().put("id", profile.uuid).put("encryption", "none")
+                                                .apply {
+                                                    if (profile.method.isNotBlank()) put("flow", profile.method)
+                                                }
                                         )
                                     )
                             )
