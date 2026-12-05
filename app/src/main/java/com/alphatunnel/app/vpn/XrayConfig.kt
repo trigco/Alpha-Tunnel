@@ -168,7 +168,7 @@ object XrayConfig {
             "network",
             when (s.transport) {
                 Transport.TCP -> "tcp"
-                Transport.WS -> "ws"
+                Transport.WEBSOCKET -> "ws"
                 Transport.GRPC -> "grpc"
                 Transport.HTTP_UPGRADE -> "httpupgrade"
                 Transport.XHTTP -> "xhttp"
@@ -207,7 +207,7 @@ object XrayConfig {
             StreamSecurity.NONE -> Unit
         }
         when (s.transport) {
-            Transport.WS -> {
+            Transport.WEBSOCKET -> {
                 val ws = JSONObject()
                 if (s.path.isNotBlank()) ws.put("path", s.path)
                 val headers = JSONObject()
