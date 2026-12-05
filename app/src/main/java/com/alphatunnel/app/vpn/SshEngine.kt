@@ -434,7 +434,15 @@ object SshEngine {
     private fun handleConnect(socket: Socket, input: InputStream, output: OutputStream, ssh: SSHClient, atyp: Byte) {
         val (host, port) = readTarget(input, atyp)
         val channel = ssh.newDirectConnection(host, port)
-        runCatching { channel.open() }
+        try {
+            channel.open()
+        } catch (e: Exception) {
+            LogStore.log("SSH", "Channel to $host:$port failed: ${e.message}")
+            output.write(byteArrayOf(5, 5, 0, 1, 0, 0, 0, 0, 0, 0))
+            output.flush()
+            return
+        }
+        LogStore.log("SSH", "SOCKS connect -> $host:$port (SSH channel open)")
         output.write(byteArrayOf(5, 0, 0, 1, 0, 0, 0, 0, 0, 0))
         output.flush()
         val upstream = thread(isDaemon = true) { relay(input, channel.getOutputStream()) }
