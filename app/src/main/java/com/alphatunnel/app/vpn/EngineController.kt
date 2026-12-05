@@ -24,6 +24,22 @@ object EngineController {
     @Volatile
     private var initialized = false
 
+    @Volatile
+    private var protectFailures = 0
+
+    @Volatile
+    var sessionActive = false
+        private set
+
+    private fun guardedProtect(fd: Int): Boolean {
+        val ok = protector(fd)
+        if (!ok && protectFailures < 3) {
+            protectFailures++
+            LogStore.log("VPN", "protect() failed for an engine socket — its traffic may enter the TUN")
+        }
+        return ok
+    }
+
     private fun ensureInit() {
         if (initialized) return
         initialized = true
@@ -39,8 +55,16 @@ object EngineController {
                 else -> LogStore.log("DNSTT", msg)
             }
         }
-        Alphatun.setProtector { fd -> protector(fd) }
-        LibXray.registerDialerController { fd -> protector(fd.toInt()) }
+        Alphatun.setProtector { fd -> guardedProtect(fd) }
+        LibXray.registerDialerController { fd -> guardedProtect(fd.toInt()) }
+        LibXray.registerListenerController { fd -> guardedProtect(fd.toInt()) }
+        // Android has no /etc/resolv.conf: without this, Go's process
+        // resolver cannot resolve ANY domain (Xray server addresses, DNSTT
+        // DoH hostnames) — direct Xray profiles with a domain address
+        // could never connect. The resolver's own sockets are protected
+        // through the same dialer controller.
+        runCatching { LibXray.setDNS({ fd -> guardedProtect(fd.toInt()) }, "1.1.1.1") }
+            .onFailure { LogStore.log("XRAY", "setDNS failed: ${it.message}") }
     }
 
     private fun invoke(method: String, payload: JSONObject? = null): JSONObject {
@@ -62,6 +86,7 @@ object EngineController {
         protector = protectFd
         ensureInit()
         stopEngines()
+        sessionActive = true
 
         if (XrayConfig.needsTunnel(profile)) {
             val resolver = profile.resolver.ifBlank { "https://dns.google/dns-query" }
@@ -108,6 +133,7 @@ object EngineController {
     }
 
     fun stop() {
+        sessionActive = false
         stopEngines()
         LogStore.log("VPN", "Engines stopped")
     }
@@ -119,6 +145,7 @@ object EngineController {
     fun probe(): Boolean {
         val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", XrayConfig.SOCKS_PORT))
         repeat(3) { attempt ->
+            if (!sessionActive) return false
             try {
                 val conn = URL("http://connectivitycheck.gstatic.com/generate_204")
                     .openConnection(proxy) as HttpURLConnection
