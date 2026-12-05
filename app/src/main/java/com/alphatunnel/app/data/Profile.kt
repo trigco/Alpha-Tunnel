@@ -36,8 +36,12 @@ data class StreamSettings(
 @Serializable
 data class SshPayload(
     val payload: String = "",
-    /** direct | split | inject */
-    val mode: String = "direct"
+    /** Payload send style: direct (send, no wait) | split (two parts) | inject (send + read the HTTP response first) */
+    val mode: String = "direct",
+    /** Transport: direct | proxy | stunnel (TLS wrap) | proxy_stunnel */
+    val connectionType: String = "direct",
+    val proxyHost: String = "",
+    val proxyPort: Int = 8080
 )
 
 @Serializable
