@@ -27,7 +27,15 @@ object EngineController {
     private fun ensureInit() {
         if (initialized) return
         initialized = true
-        Alphatun.setLogger { msg -> LogStore.log("DNSTT", msg) }
+        Alphatun.setLogger { msg ->
+            // DNSTT logs every smux stream opening/closing — pure noise in
+            // the Logs screen; session-level lines are the useful ones.
+            if (msg.startsWith("begin stream") || msg.startsWith("end stream")) {
+                // skip
+            } else {
+                LogStore.log("DNSTT", msg)
+            }
+        }
         Alphatun.setProtector { fd -> protector(fd) }
         LibXray.registerDialerController { fd -> protector(fd.toInt()) }
     }
