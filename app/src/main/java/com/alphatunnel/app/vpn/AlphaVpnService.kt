@@ -56,10 +56,20 @@ class AlphaVpnService : VpnService() {
                 startForeground(NOTIFICATION_ID, notification("Connecting to ${profile.name}…"))
                 val mtu = profile.mtu ?: 1500
                 val appSettings = SettingsRepository(applicationContext).settings.first()
-                // Warm the DNS cache while the physical network is still
-                // the default: once the TUN is up, hostname resolution for
-                // the engine endpoints would enter the TUN itself.
-                runCatching { java.net.InetAddress.getAllByName(profile.address) }
+                // Resolve the server address NOW, while the physical
+                // network is still the default, and hand the IP to the
+                // engines. Once the TUN is up, Xray's own DNS (UDP to
+                // 1.1.1.1:53) has to cross the ISP — on his network port-53
+                // traffic is intercepted and the dial hangs forever with
+                // no error. The system resolver uses the carrier DNS and
+                // answers fine (device log 2026-12-05 21:04 proved the
+                // hang: repeated "dialing TCP to onhit…" and nothing else).
+                val resolvedAddress = runCatching {
+                    java.net.InetAddress.getAllByName(profile.address).firstOrNull()?.hostAddress
+                }.getOrNull()
+                if (!resolvedAddress.isNullOrBlank() && resolvedAddress != profile.address) {
+                    LogStore.log("VPN", "Resolved ${profile.address} -> $resolvedAddress")
+                }
                 if (profile.sshPayload.proxyHost.isNotBlank()) {
                     runCatching { java.net.InetAddress.getAllByName(profile.sshPayload.proxyHost) }
                 }
@@ -84,7 +94,7 @@ class AlphaVpnService : VpnService() {
                     "Interface up: 10.10.10.2/32, MTU $mtu, DNS ${appSettings.dns1.ifBlank { "1.1.1.1" }}" +
                         if (appSettings.dns2.isNotBlank()) " / ${appSettings.dns2}" else ""
                 )
-                EngineController.start(profile, { fd -> protect(fd) }, { socket -> protectSocket(socket) }, filesDir)
+                EngineController.start(profile, { fd -> protect(fd) }, { socket -> protectSocket(socket) }, filesDir, resolvedAddress)
                 Alphatun.startTun(pfd.fd, "127.0.0.1", XrayConfig.SOCKS_PORT)
                 LogStore.log("TUN", "Traffic forwarding to SOCKS 127.0.0.1:${XrayConfig.SOCKS_PORT}")
                 if (EngineController.probe()) {
