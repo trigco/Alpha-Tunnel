@@ -61,10 +61,13 @@ object EngineController {
         // Android has no /etc/resolv.conf: without this, Go's process
         // resolver cannot resolve ANY domain (Xray server addresses, DNSTT
         // DoH hostnames) — direct Xray profiles with a domain address
-        // could never connect. The resolver's own sockets are protected
-        // through the same dialer controller.
-        runCatching { LibXray.setDNS({ fd -> guardedProtect(fd.toInt()) }, "1.1.1.1") }
+        // could never connect. The server must be an IP endpoint WITH a
+        // port ("1.1.1.1:53"); its sockets are protected through the same
+        // dialer controller. Per the libXray docs: SetDNS before runXray,
+        // ResetDNS after stop.
+        runCatching { LibXray.setDNS({ fd -> guardedProtect(fd.toInt()) }, "1.1.1.1:53") }
             .onFailure { LogStore.log("XRAY", "setDNS failed: ${it.message}") }
+            .onSuccess { LogStore.log("XRAY", "DNS resolver set (1.1.1.1:53, protected)") }
     }
 
     private fun invoke(method: String, payload: JSONObject? = null): JSONObject {
@@ -128,6 +131,7 @@ object EngineController {
 
     private fun stopEngines() {
         runCatching { invoke("stopXray") }
+        runCatching { LibXray.resetDNS() }
         runCatching { Alphatun.stopDnstt() }
         runCatching { SshEngine.stop() }
     }
