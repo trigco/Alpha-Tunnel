@@ -1,0 +1,76 @@
+package com.alphatunnel.app.data
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class Protocol {
+    VLESS, VMESS, TROJAN, SHADOWSOCKS, SOCKS5, SSH, DNSTT, SLIPSTREAM, MASTERDNS, WIREGUARD
+}
+
+@Serializable
+enum class Transport { TCP, WEBSOCKET, GRPC, HTTP_UPGRADE, XHTTP, KCP, QUIC }
+
+@Serializable
+enum class StreamSecurity { NONE, TLS, REALITY }
+
+/** Full Xray-style stream settings — the §2b advanced matrix of the design doc. */
+@Serializable
+data class StreamSettings(
+    val transport: Transport = Transport.TCP,
+    val security: StreamSecurity = StreamSecurity.NONE,
+    val sni: String = "",
+    val hostHeader: String = "",
+    val path: String = "",
+    val alpn: String = "",
+    val fingerprint: String = "chrome",
+    val allowInsecure: Boolean = false,
+    val realityPublicKey: String = "",
+    val realityShortId: String = "",
+    val realitySpiderX: String = "",
+    val tcpHeaderType: String = "none",
+    /** Extra headers as "Key: Value" lines (WebSocket / HTTP camouflage). */
+    val customHeaders: String = ""
+)
+
+/** SSH custom payload (HTTP Custom / DarkTunnel style). */
+@Serializable
+data class SshPayload(
+    val payload: String = "",
+    /** direct | split | inject */
+    val mode: String = "direct"
+)
+
+@Serializable
+enum class ProfileOrigin { OWN, SHARED }
+
+@Serializable
+data class Profile(
+    val id: String,
+    val name: String,
+    val protocol: Protocol,
+    val address: String = "",
+    val port: Int = 443,
+    val uuid: String = "",
+    val password: String = "",
+    val username: String = "",
+    /** Shadowsocks cipher / VMess security etc. */
+    val method: String = "",
+    // DNS tunnels
+    val domain: String = "",
+    val publicKey: String = "",
+    val resolver: String = "",
+    /** Chaining: a transport tunnel (e.g. DNSTT) carrying this profile as payload. */
+    val transportProtocol: Protocol? = null,
+    val stream: StreamSettings = StreamSettings(),
+    val sshPayload: SshPayload = SshPayload(),
+    // Advanced
+    val mtu: Int? = null,
+    val udpgw: String = "",
+    // Meta
+    val note: String = "",
+    val origin: ProfileOrigin = ProfileOrigin.OWN,
+    val locked: Boolean = false,
+    val expiresAt: Long? = null,
+    val issuer: String = "",
+    val shareMessage: String = ""
+)
