@@ -3,6 +3,8 @@ package com.alphatunnel.app.vpn
 import alphatun.Alphatun
 import com.alphatunnel.app.data.Profile
 import com.alphatunnel.app.data.Protocol
+import java.io.File
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -30,6 +32,61 @@ object EngineController {
     @Volatile
     var sessionActive = false
         private set
+
+    @Volatile
+    private var logTailRunning = false
+    private var logTailThread: Thread? = null
+
+    /**
+     * Route Xray's own log into a file inside the app sandbox and tail it
+     * into the Logs screen. Without this, every failure inside the core
+     * (DNS, dial, TLS) is invisible and connections fail silently.
+     */
+    private fun startXrayLogTail(logDir: File, configJson: String): String {
+        val file = File(logDir, "xray-core.log")
+        runCatching { if (file.exists()) file.delete() }
+        val root = JSONObject(configJson)
+        root.put(
+            "log",
+            JSONObject()
+                .put("loglevel", "info")
+                .put("error", file.absolutePath)
+        )
+        logTailRunning = true
+        logTailThread = Thread {
+            var offset = 0L
+            while (logTailRunning) {
+                try {
+                    if (file.exists() && file.length() > offset) {
+                        RandomAccessFile(file, "r").use { raf ->
+                            raf.seek(offset)
+                            while (true) {
+                                val line = raf.readLine() ?: break
+                                offset = raf.filePointer
+                                val text = line.trim()
+                                if (text.isNotEmpty()) {
+                                    LogStore.log("XRAY", text.take(300))
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+                try {
+                    Thread.sleep(700)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        return root.toString()
+    }
+
+    private fun stopXrayLogTail() {
+        logTailRunning = false
+        logTailThread?.interrupt()
+        logTailThread = null
+    }
 
     private fun guardedProtect(fd: Int): Boolean {
         val ok = protector(fd)
@@ -85,7 +142,7 @@ object EngineController {
      * [protectFd] protects Go engine sockets, [protectSocket] protects
      * Java sockets (SSH) — both are the VpnService's protect.
      */
-    fun start(profile: Profile, protectFd: (Int) -> Boolean, protectSocket: (java.net.Socket) -> Boolean) {
+    fun start(profile: Profile, protectFd: (Int) -> Boolean, protectSocket: (java.net.Socket) -> Boolean, logDir: File? = null) {
         protector = protectFd
         ensureInit()
         stopEngines()
@@ -116,7 +173,8 @@ object EngineController {
             }
         }
         LogStore.log("XRAY", "Starting Xray core: $summary")
-        val config = XrayConfig.build(profile)
+        var config = XrayConfig.build(profile)
+        if (logDir != null) config = startXrayLogTail(logDir, config)
         val response = invoke("runXray", JSONObject().put("xrayJson", config))
         if (!response.optBoolean("success")) {
             throw IllegalStateException(response.optString("error").ifBlank { "Xray failed to start" })
@@ -131,6 +189,7 @@ object EngineController {
 
     private fun stopEngines() {
         runCatching { invoke("stopXray") }
+        stopXrayLogTail()
         runCatching { LibXray.resetDNS() }
         runCatching { Alphatun.stopDnstt() }
         runCatching { SshEngine.stop() }
