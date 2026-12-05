@@ -25,7 +25,7 @@ jobs:
       - name: Fetch engine library
         run: |
           mkdir -p app/libs
-          curl -fsSL -o app/libs/alphatun.aar https://github.com/trigco/Alpha-Tunnel/releases/download/engine-v1/alphatun.aar
+          curl -fsSL -o app/libs/alphatun.aar https://github.com/trigco/Alpha-Tunnel/releases/download/engine-v2/alphatun.aar
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
