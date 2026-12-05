@@ -85,6 +85,7 @@ object SshEngine {
             .replace("[host_port]", "${profile.address}:${profile.port}")
             .replace("[host]", profile.address)
             .replace("[port]", profile.port.toString())
+            .replace("[sni]", profile.stream.sni.ifBlank { profile.address })
             .replace("[ua]", userAgent)
             .replace("[crlf]", "\r\n")
             .replace("[cr]", "\r")
