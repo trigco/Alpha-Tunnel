@@ -36,7 +36,10 @@ fun LabeledField(
     )
 }
 
-/** Simple dropdown picker built on stable Material 3 APIs. */
+/**
+ * Dropdown picker. A transparent overlay takes the tap (a read-only text field
+ * swallows clicks itself, which is why the first version never opened).
+ */
 @Composable
 fun PickerField(
     label: String,
@@ -53,7 +56,12 @@ fun PickerField(
             readOnly = true,
             label = { Text(label) },
             trailingIcon = { Icon(Lucide.ChevronDown, contentDescription = null) },
-            modifier = Modifier.fillMaxWidth().clickable { expanded = true }
+            modifier = Modifier.fillMaxWidth()
+        )
+        Box(
+            Modifier
+                .matchParentSize()
+                .clickable { expanded = true }
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option ->
