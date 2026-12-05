@@ -142,7 +142,7 @@ object EngineController {
      * [protectFd] protects Go engine sockets, [protectSocket] protects
      * Java sockets (SSH) — both are the VpnService's protect.
      */
-    fun start(profile: Profile, protectFd: (Int) -> Boolean, protectSocket: (java.net.Socket) -> Boolean, logDir: File? = null) {
+    fun start(profile: Profile, protectFd: (Int) -> Boolean, protectSocket: (java.net.Socket) -> Boolean, logDir: File? = null, resolvedAddress: String? = null) {
         protector = protectFd
         ensureInit()
         stopEngines()
@@ -173,7 +173,7 @@ object EngineController {
             }
         }
         LogStore.log("XRAY", "Starting Xray core: $summary")
-        var config = XrayConfig.build(profile)
+        var config = XrayConfig.build(profile, resolvedAddress)
         if (logDir != null) config = startXrayLogTail(logDir, config)
         val response = invoke("runXray", JSONObject().put("xrayJson", config))
         if (!response.optBoolean("success")) {
