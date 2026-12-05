@@ -57,7 +57,7 @@ fun HomeScreen(
 
     fun startConnect() {
         val p = profile ?: return
-        coordinator.connect(p)
+        coordinator.connect(context, p)
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -114,7 +114,7 @@ fun HomeScreen(
                 .border(3.dp, statusColor, CircleShape)
                 .clickable(enabled = profile != null) {
                     if (isActive) {
-                        coordinator.disconnect()
+                        coordinator.disconnect(context)
                     } else {
                         val intent: Intent? = VpnService.prepare(context)
                         if (intent != null) permissionLauncher.launch(intent) else startConnect()
@@ -147,7 +147,7 @@ fun HomeScreen(
                 StatBlock("Upload", "0 B/s")
             }
             Text(
-                "Engine live · SOCKS 127.0.0.1:10808 — device-wide TUN comes in the next stage",
+                "Engine live · SOCKS 127.0.0.1:10808 · TUN routing on",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 14.dp)
