@@ -6,10 +6,14 @@ import java.io.OutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.Security
 import javax.net.SocketFactory
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import kotlin.concurrent.thread
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.transport.verification.PromiscuousVerifier
@@ -19,9 +23,15 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider
  * SSH engine (sshj): authenticates, then serves the shared local SOCKS port
  * itself — each SOCKS CONNECT becomes an SSH direct-tcpip channel, and DNS
  * (UDP/53) is relayed as DNS-over-TCP through a channel, since SSH cannot
- * forward UDP. When the profile is chained over a DNS tunnel, sshj simply
- * connects to the DNSTT pipe on 127.0.0.1. Custom payload injection is not
- * applied yet.
+ * forward UDP.
+ *
+ * Transports (profile.sshPayload.connectionType): direct, proxy (HTTP
+ * proxy), stunnel (TLS wrap with SNI), proxy_stunnel. The custom payload is
+ * rendered ([host], [port], [host_port], [crlf], [cr], [lf], [ua]) and sent
+ * over the connected socket before SSH starts — sshj accepts an
+ * already-connected socket from the SocketFactory and skips its own connect.
+ * Payload modes: direct (send), split (two parts), inject (send + consume
+ * the HTTP response headers first, e.g. a WebSocket 101 or proxy 200).
  */
 object SshEngine {
 
@@ -46,14 +56,14 @@ object SshEngine {
         }
     }
 
-    /** A SocketFactory whose sockets are VPN-protected before connecting. */
-    private fun protectedFactory(protectSocket: (Socket) -> Boolean): SocketFactory =
+    /** A SocketFactory that hands sshj an already-connected, payload-primed socket. */
+    private fun primingFactory(
+        profile: Profile,
+        chained: Boolean,
+        protectSocket: (Socket) -> Boolean
+    ): SocketFactory =
         object : SocketFactory() {
-            override fun createSocket(): Socket {
-                val socket = Socket()
-                protectSocket(socket)
-                return socket
-            }
+            override fun createSocket(): Socket = primeSocket(profile, chained, protectSocket)
 
             override fun createSocket(host: String, port: Int): Socket =
                 throw UnsupportedOperationException("sshj uses createSocket() + connect")
@@ -68,20 +78,130 @@ object SshEngine {
                 throw UnsupportedOperationException("sshj uses createSocket() + connect")
         }
 
+    private fun renderPayload(profile: Profile): ByteArray {
+        val userAgent = "Mozilla/5.0 (Linux; Android 8.1.0) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+        val text = profile.sshPayload.payload
+            .replace("[host_port]", "${profile.address}:${profile.port}")
+            .replace("[host]", profile.address)
+            .replace("[port]", profile.port.toString())
+            .replace("[ua]", userAgent)
+            .replace("[crlf]", "\r\n")
+            .replace("[cr]", "\r")
+            .replace("[lf]", "\n")
+        return text.toByteArray(Charsets.UTF_8)
+    }
+
+    /** Consume an HTTP response header block byte-by-byte (never buffers into the SSH banner). Returns the status line. */
+    private fun readHttpResponse(input: InputStream): String {
+        val status = StringBuilder()
+        var statusDone = false
+        var matched = 0 // progress through "\r\n\r\n"
+        var total = 0
+        val terminator = intArrayOf('\r'.code, '\n'.code, '\r'.code, '\n'.code)
+        while (total < 16384) {
+            val b = input.read()
+            if (b < 0) break
+            total++
+            if (!statusDone) {
+                if (b == '\n'.code) statusDone = true
+                else if (b != '\r'.code && status.length < 200) status.append(b.toChar())
+            }
+            matched = if (b == terminator[matched]) matched + 1 else if (b == terminator[0]) 1 else 0
+            if (matched == 4) break
+        }
+        return status.toString()
+    }
+
+    /**
+     * Connect (directly, via HTTP proxy, and/or TLS-wrapped), then apply the
+     * payload per its mode. Returns the socket ready for the SSH handshake.
+     */
+    private fun primeSocket(profile: Profile, chained: Boolean, protectSocket: (Socket) -> Boolean): Socket {
+        if (chained) {
+            val socket = Socket()
+            protectSocket(socket)
+            socket.connect(InetSocketAddress("127.0.0.1", XrayConfig.DNSTT_PORT), 20000)
+            return socket
+        }
+        val settings = profile.sshPayload
+        val useProxy = settings.connectionType == "proxy" || settings.connectionType == "proxy_stunnel"
+        val useTls = settings.connectionType == "stunnel" || settings.connectionType == "proxy_stunnel"
+        val connectHost = if (useProxy) settings.proxyHost.ifBlank { profile.address } else profile.address
+        val connectPort = if (useProxy) {
+            if (settings.proxyPort > 0) settings.proxyPort else 8080
+        } else {
+            profile.port
+        }
+
+        var socket = Socket()
+        protectSocket(socket)
+        socket.connect(InetSocketAddress(connectHost, connectPort), 20000)
+        socket.soTimeout = 15000
+        LogStore.log("SSH", "TCP connected to $connectHost:$connectPort (${settings.connectionType})")
+
+        if (useTls) {
+            val sni = profile.stream.sni.ifBlank { profile.address }
+            val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                .createSocket(socket, sni, connectPort, true) as SSLSocket
+            tls.sslParameters = tls.sslParameters.apply {
+                serverNames = listOf(SNIHostName(sni))
+            }
+            tls.startHandshake()
+            socket = tls
+            LogStore.log("SSH", "TLS wrap up (SNI: $sni)")
+        }
+
+        if (settings.payload.isNotBlank()) {
+            val bytes = renderPayload(profile)
+            val output = socket.getOutputStream()
+            when (settings.mode) {
+                "split" -> {
+                    val text = String(bytes, Charsets.UTF_8)
+                    val cut = text.indexOf("\r\n")
+                    if (cut > 0) {
+                        val head = text.substring(0, cut + 2).toByteArray(Charsets.UTF_8)
+                        output.write(head)
+                        output.flush()
+                        Thread.sleep(300)
+                        output.write(bytes, head.size, bytes.size - head.size)
+                    } else {
+                        output.write(bytes)
+                    }
+                    output.flush()
+                    LogStore.log("SSH", "Payload sent (split)")
+                }
+                "inject" -> {
+                    output.write(bytes)
+                    output.flush()
+                    val status = readHttpResponse(socket.getInputStream())
+                    LogStore.log("SSH", "Payload sent (inject), response: $status")
+                }
+                else -> {
+                    output.write(bytes)
+                    output.flush()
+                    LogStore.log("SSH", "Payload sent")
+                }
+            }
+        }
+        socket.soTimeout = 0
+        return socket
+    }
+
     fun start(profile: Profile, protectSocket: (Socket) -> Boolean) {
         ensureBouncyCastle()
         val chained = XrayConfig.needsTunnel(profile)
         val host = if (chained) "127.0.0.1" else profile.address
         val port = if (chained) XrayConfig.DNSTT_PORT else profile.port
 
-        if (profile.sshPayload.payload.isNotBlank()) {
-            LogStore.log("SSH", "Custom payload is set but not applied yet — connecting with plain SSH")
+        if (chained && (profile.sshPayload.payload.isNotBlank() || profile.sshPayload.connectionType != "direct")) {
+            LogStore.log("SSH", "Chained over DNSTT — payload/proxy settings do not apply to the pipe")
         }
 
         val ssh = SSHClient()
         ssh.addHostKeyVerifier(PromiscuousVerifier())
-        ssh.connectTimeout = 20000
-        ssh.socketFactory = protectedFactory(protectSocket)
+        ssh.connectTimeout = 30000
+        ssh.socketFactory = primingFactory(profile, chained, protectSocket)
         ssh.connect(host, port)
         if (profile.password.isNotBlank()) {
             ssh.authPassword(profile.username, profile.password)
