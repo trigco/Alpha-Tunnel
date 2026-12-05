@@ -46,6 +46,8 @@ android {
 
 dependencies {
     implementation(files("libs/alphatun.aar"))
+    implementation(libs.sshj)
+    implementation(libs.slf4j.api)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
