@@ -72,7 +72,8 @@ object XrayConfig {
                                     .put(
                                         "users",
                                         JSONArray().put(
-                                            JSONObject().put("id", profile.uuid).put("encryption", "none")
+                                            JSONObject().put("id", profile.uuid)
+                                                .put("encryption", profile.vlessEncryption.ifBlank { "none" })
                                                 .apply {
                                                     if (profile.method.isNotBlank()) put("flow", profile.method)
                                                 }
@@ -143,7 +144,13 @@ object XrayConfig {
                 }
                 else -> throw IllegalArgumentException("Protocol ${profile.protocol} is not supported by the engine yet")
             }
+            if (profile.stream.packetEncoding.isNotBlank()) {
+                out.optJSONObject("settings")?.put("packetEncoding", profile.stream.packetEncoding)
+            }
             out.put("streamSettings", streamSettings(profile))
+            if (profile.stream.muxEnabled) {
+                out.put("mux", JSONObject().put("enabled", true).put("concurrency", 8))
+            }
         }
 
         root.put(
@@ -224,12 +231,25 @@ object XrayConfig {
                 if (s.hostHeader.isNotBlank()) headers.put("Host", s.hostHeader)
                 putCustomHeaders(headers, s.customHeaders)
                 if (headers.length() > 0) ws.put("headers", headers)
+                if (s.wsMaxEarlyData > 0) {
+                    ws.put("maxEarlyData", s.wsMaxEarlyData)
+                    if (s.wsEarlyDataHeader.isNotBlank()) ws.put("earlyDataHeaderName", s.wsEarlyDataHeader)
+                }
                 ss.put("wsSettings", ws)
             }
             Transport.GRPC -> {
                 val grpc = JSONObject()
                 if (s.path.isNotBlank()) grpc.put("serviceName", s.path)
+                if (s.grpcAuthority.isNotBlank()) grpc.put("authority", s.grpcAuthority)
+                if (s.grpcMultiMode) grpc.put("multiMode", true)
                 ss.put("grpcSettings", grpc)
+            }
+            Transport.XHTTP -> {
+                val xhttp = JSONObject()
+                if (s.path.isNotBlank()) xhttp.put("path", s.path)
+                if (s.hostHeader.isNotBlank()) xhttp.put("host", s.hostHeader)
+                if (s.xhttpMode.isNotBlank()) xhttp.put("mode", s.xhttpMode)
+                ss.put("xhttpSettings", xhttp)
             }
             Transport.HTTP_UPGRADE -> {
                 val hu = JSONObject()
@@ -257,11 +277,29 @@ object XrayConfig {
             Transport.KCP -> {
                 ss.put(
                     "kcpSettings",
-                    JSONObject().put("mtu", profile.mtu ?: 1350)
-                        .put("header", JSONObject().put("type", "none"))
+                    JSONObject().put("mtu", s.kcpMtu)
+                        .put("tti", s.kcpTti)
+                        .put("uplinkCapacity", s.kcpUplink)
+                        .put("downlinkCapacity", s.kcpDownlink)
+                        .put("congestion", s.kcpCongestion)
+                        .put("header", JSONObject().put("type", s.kcpHeaderType))
                 )
             }
+            Transport.QUIC -> {
+                val quic = JSONObject()
+                    .put("security", s.quicSecurity.ifBlank { "none" })
+                    .put("header", JSONObject().put("type", s.quicHeaderType.ifBlank { "none" }))
+                if (s.quicKey.isNotBlank()) quic.put("key", s.quicKey)
+                ss.put("quicSettings", quic)
+            }
             else -> Unit
+        }
+        if (s.finalmaskUdpType.isNotBlank()) {
+            val mask = JSONObject().put("type", s.finalmaskUdpType)
+            if (s.finalmaskUdpDomain.isNotBlank()) {
+                mask.put("settings", JSONObject().put("domain", s.finalmaskUdpDomain))
+            }
+            ss.put("finalmask", JSONObject().put("udp", JSONArray().put(mask)))
         }
         return ss
     }
