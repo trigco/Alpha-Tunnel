@@ -1,7 +1,9 @@
 package com.alphatunnel.app.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -60,22 +62,26 @@ fun AppNav(
     var showLogs by remember { mutableStateOf(false) }
 
     editor?.let { target ->
-        ProfileEditorScreen(
-            initial = (target as? EditorTarget.Existing)?.profile,
-            onSave = { saved ->
-                scope.launch {
-                    profileRepository.upsert(saved)
-                    LogStore.log("PROFILE", "Saved profile ${saved.name}")
-                }
-                editor = null
-            },
-            onBack = { editor = null }
-        )
+        Surface(modifier = Modifier.fillMaxSize()) {
+            ProfileEditorScreen(
+                initial = (target as? EditorTarget.Existing)?.profile,
+                onSave = { saved ->
+                    scope.launch {
+                        profileRepository.upsert(saved)
+                        LogStore.log("PROFILE", "Saved profile ${saved.name}")
+                    }
+                    editor = null
+                },
+                onBack = { editor = null }
+            )
+        }
         return
     }
 
     if (showLogs) {
-        LogsScreen(onBack = { showLogs = false })
+        Surface(modifier = Modifier.fillMaxSize()) {
+            LogsScreen(onBack = { showLogs = false })
+        }
         return
     }
 
