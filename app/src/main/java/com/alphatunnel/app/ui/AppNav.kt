@@ -124,6 +124,12 @@ fun AppNav(
                             profileRepository.delete(profile.id)
                             LogStore.log("PROFILE", "Deleted profile ${profile.name}")
                         }
+                    },
+                    onImport = { imported ->
+                        scope.launch {
+                            imported.forEach { profileRepository.upsert(it) }
+                            LogStore.log("PROFILE", "Imported ${imported.size} profile(s)")
+                        }
                     }
                 )
                 2 -> ToolsScreen(onOpenLogs = { showLogs = true })
