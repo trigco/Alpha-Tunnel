@@ -1,11 +1,18 @@
 package com.alphatunnel.app.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -14,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.Lucide
 
@@ -34,6 +42,42 @@ fun LabeledField(
         minLines = minLines,
         modifier = modifier.fillMaxWidth()
     )
+}
+
+/**
+ * Chip selector — replaces dropdowns for short option lists: every choice is
+ * visible at once and one tap selects, which works far better on a phone
+ * than a dropdown menu. Options are (value, label) pairs.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ChipPicker(
+    label: String,
+    value: String,
+    options: List<Pair<String, String>>,
+    onPick: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 6.dp)
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            options.forEach { (optionValue, optionLabel) ->
+                FilterChip(
+                    selected = value == optionValue,
+                    onClick = { onPick(optionValue) },
+                    label = { Text(optionLabel) }
+                )
+            }
+        }
+    }
 }
 
 /**
