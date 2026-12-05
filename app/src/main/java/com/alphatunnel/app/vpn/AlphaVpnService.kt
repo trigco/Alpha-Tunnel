@@ -49,10 +49,18 @@ class AlphaVpnService : VpnService() {
         scope.launch {
             try {
                 val profile = json.decodeFromString(Profile.serializer(), profileJson)
+                // Clear any previous session first: a leftover TUN would
+                // swallow the new engines' sockets.
+                teardown()
                 ConnectionCoordinator.onConnecting(profile.name)
                 startForeground(NOTIFICATION_ID, notification("Connecting to ${profile.name}…"))
                 val mtu = profile.mtu ?: 1500
                 val appSettings = SettingsRepository(applicationContext).settings.first()
+                // Engines start BEFORE the TUN exists (the HTTP Custom /
+                // DarkTunnel order): their sockets then take the physical
+                // network directly. Engine sockets created later (Xray
+                // outbound dials, DNSTT reconnects) go through protect().
+                EngineController.start(profile, { fd -> protect(fd) }, { socket -> protect(socket) })
                 val builder = Builder()
                     .setSession("Alpha Tunnel")
                     .setMtu(mtu)
@@ -63,8 +71,13 @@ class AlphaVpnService : VpnService() {
                 val pfd = builder.establish()
                     ?: throw IllegalStateException("Could not establish the VPN interface")
                 tun = pfd
-                EngineController.start(profile, { fd -> protect(fd) }, { socket -> protect(socket) })
+                LogStore.log(
+                    "TUN",
+                    "Interface up: 10.10.10.2/32, MTU $mtu, DNS ${appSettings.dns1.ifBlank { "1.1.1.1" }}" +
+                        if (appSettings.dns2.isNotBlank()) " / ${appSettings.dns2}" else ""
+                )
                 Alphatun.startTun(pfd.fd, "127.0.0.1", XrayConfig.SOCKS_PORT)
+                LogStore.log("TUN", "Traffic forwarding to SOCKS 127.0.0.1:${XrayConfig.SOCKS_PORT}")
                 if (EngineController.probe()) {
                     ConnectionCoordinator.onConnected(profile.name)
                 } else {
