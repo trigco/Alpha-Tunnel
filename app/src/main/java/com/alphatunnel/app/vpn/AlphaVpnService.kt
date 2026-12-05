@@ -9,9 +9,11 @@ import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
 import com.alphatunnel.app.data.Profile
+import com.alphatunnel.app.data.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
@@ -50,13 +52,15 @@ class AlphaVpnService : VpnService() {
                 ConnectionCoordinator.onConnecting(profile.name)
                 startForeground(NOTIFICATION_ID, notification("Connecting to ${profile.name}…"))
                 val mtu = profile.mtu ?: 1500
-                val pfd = Builder()
+                val appSettings = SettingsRepository(applicationContext).settings.first()
+                val builder = Builder()
                     .setSession("Alpha Tunnel")
                     .setMtu(mtu)
                     .addAddress("10.10.10.2", 32)
                     .addRoute("0.0.0.0", 0)
-                    .addDnsServer("1.1.1.1")
-                    .establish()
+                    .addDnsServer(appSettings.dns1.ifBlank { "1.1.1.1" })
+                if (appSettings.dns2.isNotBlank()) builder.addDnsServer(appSettings.dns2)
+                val pfd = builder.establish()
                     ?: throw IllegalStateException("Could not establish the VPN interface")
                 tun = pfd
                 EngineController.start(profile, { fd -> protect(fd) }, { socket -> protect(socket) })
