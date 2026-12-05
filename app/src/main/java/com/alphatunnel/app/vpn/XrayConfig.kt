@@ -192,7 +192,14 @@ object XrayConfig {
                     tls.put("alpn", JSONArray(s.alpn.split(",").map { it.trim() }))
                 }
                 if (s.fingerprint.isNotBlank()) tls.put("fingerprint", s.fingerprint)
-                tls.put("allowInsecure", s.allowInsecure)
+                // Xray 26 removed "allowInsecure": with neither
+                // pinnedPeerCertSha256 nor verifyPeerCertByName set, the
+                // peer cert is accepted (the old insecure behaviour).
+                // Strict mode verifies against the SNI instead.
+                if (!s.allowInsecure) {
+                    val verifyName = s.sni.ifBlank { profile.address }
+                    if (verifyName.isNotBlank()) tls.put("verifyPeerCertByName", verifyName)
+                }
                 ss.put("tlsSettings", tls)
             }
             StreamSecurity.REALITY -> {
