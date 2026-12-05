@@ -2,19 +2,24 @@ package com.alphatunnel.app.vpn
 
 import alphatun.Alphatun
 import com.alphatunnel.app.data.Profile
+import com.alphatunnel.app.data.Protocol
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URL
 import libXray.LibXray
 import org.json.JSONObject
 
 /**
- * Starts and stops the real engines: the DNSTT pipe (alphatun) and the Xray
- * core (libXray), both inside the single combined Go runtime.
- *
- * Stage note: this runs in-process without a TUN interface yet, so the Xray
- * SOCKS proxy on 127.0.0.1:[XrayConfig.SOCKS_PORT] is live but system traffic
- * is not routed until the VpnService TUN stage lands. Socket protection is
- * therefore a no-op for now; it becomes real (VpnService.protect) with TUN.
+ * Starts and stops the real engines inside the combined Go runtime
+ * (alphatun = DNSTT + tun2socks, libXray = Xray core) plus the Kotlin SSH
+ * engine. Socket protection is delegated to the VpnService, so engine
+ * sockets bypass the TUN interface once it is up.
  */
 object EngineController {
+
+    @Volatile
+    private var protector: (Int) -> Boolean = { true }
 
     @Volatile
     private var initialized = false
@@ -23,8 +28,8 @@ object EngineController {
         if (initialized) return
         initialized = true
         Alphatun.setLogger { msg -> LogStore.log("DNSTT", msg) }
-        Alphatun.setProtector { true }
-        LibXray.registerDialerController { true }
+        Alphatun.setProtector { fd -> protector(fd) }
+        LibXray.registerDialerController { fd -> protector(fd.toInt()) }
     }
 
     private fun invoke(method: String, payload: JSONObject? = null): JSONObject {
@@ -36,8 +41,17 @@ object EngineController {
         return JSONObject(raw ?: """{"success":false,"error":"empty response"}""")
     }
 
-    fun start(profile: Profile) {
+    /**
+     * Idempotent start: any leftover engine from a previous session is
+     * stopped first, so a re-tap never fails with "already running".
+     * [protectFd] protects Go engine sockets, [protectSocket] protects
+     * Java sockets (SSH) — both are the VpnService's protect.
+     */
+    fun start(profile: Profile, protectFd: (Int) -> Boolean, protectSocket: (java.net.Socket) -> Boolean) {
+        protector = protectFd
         ensureInit()
+        stopEngines()
+
         if (XrayConfig.needsTunnel(profile)) {
             val resolver = profile.resolver.ifBlank { "https://dns.google/dns-query" }
             Alphatun.startDnstt(
@@ -48,18 +62,52 @@ object EngineController {
             )
             LogStore.log("VPN", "DNSTT pipe up: ${profile.domain} via $resolver")
         }
+
+        if (profile.protocol == Protocol.SSH) {
+            SshEngine.start(profile, protectSocket)
+            return
+        }
+
         val config = XrayConfig.build(profile)
         val response = invoke("runXray", JSONObject().put("xrayJson", config))
         if (!response.optBoolean("success")) {
-            runCatching { Alphatun.stopDnstt() }
             throw IllegalStateException(response.optString("error").ifBlank { "Xray failed to start" })
         }
         LogStore.log("VPN", "Xray core started for ${profile.name} (${profile.protocol})")
     }
 
-    fun stop() {
+    private fun stopEngines() {
         runCatching { invoke("stopXray") }
         runCatching { Alphatun.stopDnstt() }
+        runCatching { SshEngine.stop() }
+    }
+
+    fun stop() {
+        stopEngines()
         LogStore.log("VPN", "Engines stopped")
+    }
+
+    /**
+     * Real end-to-end check through the local SOCKS proxy: only a tunnel
+     * that actually answers earns the "Connected" state.
+     */
+    fun probe(): Boolean {
+        val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", XrayConfig.SOCKS_PORT))
+        repeat(2) { attempt ->
+            try {
+                val conn = URL("http://connectivitycheck.gstatic.com/generate_204")
+                    .openConnection(proxy) as HttpURLConnection
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.instanceFollowRedirects = false
+                val code = conn.responseCode
+                conn.disconnect()
+                LogStore.log("VPN", "Probe attempt ${attempt + 1}: HTTP $code")
+                if (code in 200..399) return true
+            } catch (e: Exception) {
+                LogStore.log("VPN", "Probe attempt ${attempt + 1} failed: ${e.message}")
+            }
+        }
+        return false
     }
 }
