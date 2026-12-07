@@ -86,6 +86,20 @@ class AlphaVpnService : VpnService() {
                     .addRoute("0.0.0.0", 0)
                     .addDnsServer(appSettings.dns1.ifBlank { "1.1.1.1" })
                 if (appSettings.dns2.isNotBlank()) builder.addDnsServer(appSettings.dns2)
+                // Exclude THIS app from the TUN at the OS level. Both
+                // engines failed identically in TUN-first order on the
+                // user's Vivo: their outbound sockets must bypass the
+                // TUN, and VpnService.protect() does not hold there —
+                // the sockets loop back into the tunnel and hang. With
+                // the own app disallowed, every engine socket (Go/Xray
+                // and Java/SSH alike, same UID) follows the physical
+                // route by construction; tun2socks still forwards the
+                // OTHER apps' traffic from the TUN fd into the SOCKS.
+                val excluded = runCatching {
+                    builder.addDisallowedApplication(packageName)
+                    true
+                }.getOrDefault(false)
+                LogStore.log("TUN", "Own app excluded from TUN: $excluded")
                 val pfd = builder.establish()
                     ?: throw IllegalStateException("Could not establish the VPN interface")
                 tun = pfd
